@@ -21,7 +21,7 @@ export const macInfo = {
   batteryCycles: 391,
 };
 
-const twitterHandle = "_nikhilsheoran";
+const twitterHandle = "nikhilsheoran";
 const xUrl = `https://x.com/${twitterHandle}`;
 
 export const socialProfiles = [

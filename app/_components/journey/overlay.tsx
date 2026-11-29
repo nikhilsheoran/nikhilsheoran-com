@@ -24,7 +24,7 @@ import type { MusicCommand, MusicSnapshot } from "./music-bridge";
 import styles from "./journey.module.css";
 
 const SOCIALS = [
-  { label: "X", href: "https://x.com/_nikhilsheoran", Icon: XLogoIcon },
+  { label: "X", href: "https://x.com/nikhilsheoran", Icon: XLogoIcon },
 ];
 
 /** Set inline: the CSS pipeline drops the unprefixed property next to its -webkit- twin. */
