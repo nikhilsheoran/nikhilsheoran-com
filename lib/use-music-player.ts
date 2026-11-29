@@ -1,7 +1,12 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { songs, songById, type Song } from "@/lib/music-data";
+import {
+  frequentlyPlayedIds,
+  songs,
+  songById,
+  type Song,
+} from "@/lib/music-data";
 
 export interface PlayerState {
   currentSong: Song | null;
@@ -26,16 +31,18 @@ export interface PlayerControls {
 
 export type MusicPlayer = PlayerState & PlayerControls;
 
-const IK_TARFA_ID = "1835109935";
+const INITIAL_QUEUE: Song[] = frequentlyPlayedIds
+  .map((id) => songById[id])
+  .filter((s): s is Song => Boolean(s));
 
 const INITIAL_STATE: PlayerState = {
-  currentSong: songById[IK_TARFA_ID] ?? null,
+  currentSong: INITIAL_QUEUE[0] ?? null,
   isPlaying: false,
   currentTime: 0,
   duration: 0,
   volume: 0.8,
-  queue: songs,
-  queueIndex: songs.findIndex((s) => s.id === IK_TARFA_ID),
+  queue: INITIAL_QUEUE,
+  queueIndex: 0,
 };
 
 /**

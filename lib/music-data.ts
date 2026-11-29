@@ -2107,16 +2107,16 @@ export const artistById = Object.fromEntries(artists.map((a) => [a.id, a]));
 
 /** Songs shown in "Frequently Played" — in the exact order specified */
 export const frequentlyPlayedIds: string[] = [
-  "1664679160", // Dark Love — Sidhu Moosewala
-  "1421702013", // Badnam — Mankirt Aulakh
-  "1753101463", // Y.D.G — Karan Aujla
   "1835109935", // Ik Tarfa — Arjan Dhillon
+  "1753101463", // Y.D.G — Karan Aujla
   "581775219",  // Criminal — Britney Spears
   "1690028363", // Tu Hi Haqeeqat — Pritam & Javed Ali
   "1188705396", // Backbone — Harrdy Sandhu
   "1767583509", // Guilty — Inder Chahal feat. Karan Aujla
   "1599706618", // Chandigarh Walian — Sharan Deol
   "1753101077", // Antidote — Karan Aujla
+  "1664679160", // Dark Love — Sidhu Moosewala
+  "1421702013", // Badnam — Mankirt Aulakh
   "1859550758", // Fallin Apart — Karan Aujla & Ikky
   "1455648996", // On My Way — Alan Walker
   "1421701622", // Main Tan Vi Pyar Kardan — Happy Raikoti
