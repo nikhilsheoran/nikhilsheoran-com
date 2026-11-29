@@ -3,6 +3,7 @@
 import {
   type CSSProperties,
   type RefObject,
+  useCallback,
   useEffect,
   useRef,
   useState,
@@ -28,8 +29,8 @@ const SOCIALS = [
 
 /** Set inline: the CSS pipeline drops the unprefixed property next to its -webkit- twin. */
 const HAZE: CSSProperties = {
-  backdropFilter: "blur(16px)",
-  WebkitBackdropFilter: "blur(16px)",
+  backdropFilter: "blur(10px)",
+  WebkitBackdropFilter: "blur(10px)",
 };
 
 const ACTION_LABEL = {
@@ -62,17 +63,18 @@ const YEAR_MS = 365.2425 * 24 * 60 * 60 * 1000;
 function AgeClock() {
   const digits = useRef<HTMLSpanElement>(null);
   useEffect(() => {
-    let frame = 0;
-    const tick = () => {
+    const update = () => {
       if (digits.current)
         digits.current.textContent = (
           (performance.timeOrigin + performance.now() - BORN) /
           YEAR_MS
         ).toFixed(9);
-      frame = requestAnimationFrame(tick);
     };
-    tick();
-    return () => cancelAnimationFrame(frame);
+    update();
+    // ~16fps keeps the 9-decimal readout visibly live while cutting DOM repaints
+    // inside the glass backdrop-filter layer by ~80% vs 60-120fps rAF.
+    const timer = window.setInterval(update, 60);
+    return () => window.clearInterval(timer);
   }, []);
   return (
     <div className={styles.clock}>
@@ -146,14 +148,17 @@ export function Overlay({
   // The card eases its height to fit each work's words instead of jumping:
   // measure the words, then let CSS transition the card to that height.
   const [cardHeight, setCardHeight] = useState(0);
-  const measureWords = (node: HTMLDivElement | null) => {
+  const measureWords = useCallback((node: HTMLDivElement | null) => {
     if (!node) return;
-    const fit = () => setCardHeight(node.offsetHeight + CARD_PADDING);
+    const fit = () => {
+      const next = node.offsetHeight + CARD_PADDING;
+      setCardHeight((prev) => (prev === next ? prev : next));
+    };
     fit();
     const observer = new ResizeObserver(fit);
     observer.observe(node);
     return () => observer.disconnect();
-  };
+  }, []);
   return (
     <div
       data-journey-ui

@@ -5,6 +5,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useFrame } from "@react-three/fiber";
 import * as THREE from "three";
 import { track } from "@/lib/analytics";
+import { isSmallDevice } from "@/lib/journey/device";
 import { tuning } from "@/lib/journey/tuning";
 import { panelPose, panelScale, smoothStep } from "@/lib/journey/path";
 import type { Work } from "@/lib/journey/works";
@@ -173,23 +174,31 @@ export function Cloth({
   );
   useEffect(() => {
     let cancelled = false;
-    let textures: THREE.Texture[] = [];
-    Promise.all([createArtworkTexture(work), createActionTexture(work.kind)]).then(
-      ([art, action]) => {
-        textures = [art, action];
-        if (cancelled) textures.forEach((texture) => texture.dispose());
-        else {
-          material.uniforms.uMap.value = art;
-          material.uniforms.uActionMap.value = action;
-          setLoaded(true);
+    let artTexture: THREE.Texture | null = null;
+    // Stagger panel texture decode slightly after first room frame so the
+    // initial paint isn't competing with 6 image decodes + GPU uploads.
+    const delay = 180 + index * 90;
+    const timer = window.setTimeout(() => {
+      Promise.all([
+        createArtworkTexture(work),
+        createActionTexture(work.kind),
+      ]).then(([art, action]) => {
+        if (cancelled) {
+          art.dispose();
+          return;
         }
-      },
-    );
+        artTexture = art;
+        material.uniforms.uMap.value = art;
+        material.uniforms.uActionMap.value = action;
+        setLoaded(true);
+      });
+    }, delay);
     return () => {
       cancelled = true;
-      textures.forEach((texture) => texture.dispose());
+      window.clearTimeout(timer);
+      artTexture?.dispose();
     };
-  }, [work, material]);
+  }, [work, index, material]);
   useEffect(
     () => () => {
       material.dispose();
@@ -218,6 +227,11 @@ export function Cloth({
     if (!group) return;
     const runtime = runtimeRef.current;
     const motion = runtime.motion;
+    if (motion.mode === "focused") {
+      if (group.visible) group.visible = false;
+      body.ready = false;
+      return;
+    }
     const pose = panelPose(
       index,
       motion.progress,
@@ -228,10 +242,9 @@ export function Cloth({
     // A direct laptop approach clears the panels out of its way.
     const approachFade =
       motion.approachFrom === null ? 1 : 1 - smoothStep(motion.approach / 0.35);
-    const focusFade = motion.mode === "focused" ? 0 : 1;
     // The clock detour clears the air too.
     const detourFade = 1 - smoothStep(runtime.detour.amount / 0.5);
-    const opacity = pose.opacity * approachFade * focusFade * detourFade;
+    const opacity = pose.opacity * approachFade * detourFade;
     material.uniforms.uOpacity.value = opacity;
     // Lab variants: how the cloth moves and how the sheet is printed.
     const { cloth, look, far } = tuning.lab;
@@ -387,7 +400,13 @@ export function Cloth({
           window.open(work.url, "_blank", "noopener,noreferrer");
         }}
       >
-        <planeGeometry args={[width, width * ASPECT, 48, 32]} />
+        <planeGeometry
+          args={
+            isSmallDevice()
+              ? [width, width * ASPECT, 32, 20]
+              : [width, width * ASPECT, 48, 32]
+          }
+        />
       </mesh>
     </group>
   );

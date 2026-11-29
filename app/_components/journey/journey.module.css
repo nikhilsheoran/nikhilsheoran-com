@@ -186,6 +186,7 @@
 .haze {
   position: absolute;
   pointer-events: none;
+  contain: layout style;
   /* The blur itself is set inline in overlay.tsx. */
   /*
    * The fade reaches zero exactly at the box's own edges (the ellipse is the
@@ -293,9 +294,7 @@
     linear-gradient(#000 0 0) content-box,
     linear-gradient(#000 0 0);
   mask-composite: exclude;
-  transition:
-    --light 0.35s ease-out,
-    filter 0.3s;
+  transition: filter 0.3s;
   pointer-events: none;
 }
 a.glass:hover::before,
@@ -558,9 +557,10 @@ button.glass:active {
   gap: 16px;
   min-height: 76px;
   padding: 24px 16px 26px 24px;
-  /* Height is set from the words' measured size and eases between works. */
+  overflow: hidden;
+  /* Height is set from the words' measured size and eases smoothly without overshoot. */
   transition:
-    height 0.5s cubic-bezier(0.3, 1.15, 0.4, 1),
+    height 0.34s cubic-bezier(0.22, 1, 0.36, 1),
     transform 0.18s ease;
 }
 .words {
@@ -594,13 +594,12 @@ button.glass:active {
 }
 /* Only the words change between works; the glass stays put. */
 .swap {
-  animation: swap 0.5s cubic-bezier(0.2, 0.7, 0.2, 1) both;
+  animation: swap 0.28s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 @keyframes swap {
   from {
     opacity: 0;
-    transform: translateY(6px);
-    filter: blur(4px);
+    transform: translateY(5px);
   }
 }
 @keyframes rise {

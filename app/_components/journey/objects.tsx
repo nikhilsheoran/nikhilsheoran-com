@@ -52,21 +52,30 @@ export function BakedStudio() {
   const { scene } = useGLTF(
     isSmallDevice() ? "/journey/studio-baked-small.glb" : "/journey/studio-baked.glb",
   );
-  const model = useMemo(() => {
+  const { model, materials } = useMemo(() => {
     const root = scene.clone(true);
+    const created: THREE.MeshBasicMaterial[] = [];
     root.traverse((object) => {
       if (!(object instanceof THREE.Mesh)) return;
       const source = object.material as THREE.MeshStandardMaterial;
-      object.material = new THREE.MeshBasicMaterial({
+      const mat = new THREE.MeshBasicMaterial({
         map: source.map ?? source.emissiveMap,
         color: new THREE.Color().setScalar(baked.exposureScale),
         alphaTest: source.alphaTest,
         side: source.side,
       });
+      created.push(mat);
+      object.material = mat;
       object.castShadow = object.receiveShadow = false;
     });
-    return root;
+    return { model: root, materials: created };
   }, [scene]);
+  useEffect(
+    () => () => {
+      materials.forEach((mat) => mat.dispose());
+    },
+    [materials],
+  );
   return <primitive object={model} />;
 }
 
@@ -127,22 +136,25 @@ export function Laptop({
   const model = useStaticModel(
     "/journey/macbook-air-calibrated.glb?v=pink-logo-2",
   );
+  const screenRef = useRef<THREE.Texture | null>(null);
   const screenMaterialRef = useRef<THREE.MeshBasicMaterial>(null);
   useEffect(() => {
     let cancelled = false;
-    let screenTexture: THREE.Texture | null = null;
     createScreenTexture().then((texture) => {
-      screenTexture = texture;
-      if (cancelled) texture.dispose();
-      else {
+      if (!texture) return;
+      if (cancelled || runtimeRef.current.frameReady) {
+        texture.dispose();
+      } else {
+        screenRef.current = texture;
         setScreen(texture);
       }
     });
     return () => {
       cancelled = true;
-      screenTexture?.dispose();
+      screenRef.current?.dispose();
+      screenRef.current = null;
     };
-  }, []);
+  }, [runtimeRef]);
   const highlight = useMemo(() => {
     // Build an owned instance: mutating the cached model here breaks Strict Mode.
     const object = model.clone(true);
@@ -186,9 +198,22 @@ export function Laptop({
   );
   useFrame(({ camera, size }, delta) => {
     if (screenMaterialRef.current) {
-      screenMaterialRef.current.opacity = runtimeRef.current.frameReady ? 0 : 1;
+      const ready = runtimeRef.current.frameReady;
+      screenMaterialRef.current.opacity = ready ? 0 : 1;
+      // Once the live iframe owns the display, free the placeholder texture VRAM.
+      if (ready && screenRef.current) {
+        screenRef.current.dispose();
+        screenRef.current = null;
+        screenMaterialRef.current.map = null;
+        screenMaterialRef.current.needsUpdate = true;
+      }
     }
-    // eslint-disable-next-line react-hooks/immutability -- Keep the outline near one screen pixel across viewing distances.
+    if (runtimeRef.current.motion.mode === "focused") {
+      if (hovered) setHovered(false);
+      // eslint-disable-next-line react-hooks/immutability -- Mutable Three.js scene object in render loop.
+      if (highlight.outline.visible) highlight.outline.visible = false;
+      return;
+    }
     highlight.thickness.value = pixelWidth(
       camera.position.distanceTo(highlight.worldCenter),
       size.height,

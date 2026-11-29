@@ -11,8 +11,7 @@ import {
   useSyncExternalStore,
 } from "react";
 import dynamic from "next/dynamic";
-import { DesktopShell } from "@/app/_components/desktop-shell";
-import type { NotesData } from "@/lib/mock-desktop-data";
+import { isSmallDevice } from "@/lib/journey/device";
 import { focus, leave, seek, type Mode } from "@/lib/journey/machine";
 import { activeChapter, INTRO } from "@/lib/journey/timeline";
 import { works } from "@/lib/journey/works";
@@ -53,7 +52,7 @@ class SceneBoundary extends Component<
   }
 }
 
-export function JourneyPortal({ notesData }: { notesData: NotesData }) {
+export function JourneyPortal() {
   const runtimeRef = useRef(createRuntime());
   const surfaceRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLDivElement>(null);
@@ -63,6 +62,7 @@ export function JourneyPortal({ notesData }: { notesData: NotesData }) {
   const soundRef = useRef<RoomSound | null>(null);
   const lastChapterRef = useRef(INTRO);
   const deepestRef = useRef(INTRO);
+  const lastLightRef = useRef<number | null>(null);
 
   const [mode, setMode] = useState<Mode>("orbit");
   const [chapter, setChapter] = useState(INTRO);
@@ -91,11 +91,30 @@ export function JourneyPortal({ notesData }: { notesData: NotesData }) {
 
   // The glass arrives as the loader lifts off the room.
   const [arrived, setArrived] = useState(false);
+  const [desktopMountReady, setDesktopMountReady] = useState(false);
   useEffect(() => {
     if (!sceneReady && !webglFailed) return;
     const timer = window.setTimeout(() => setArrived(true), 450);
     return () => window.clearTimeout(timer);
   }, [sceneReady, webglFailed]);
+
+  // Defer mounting the same-origin /desktop iframe until the loader has lifted
+  // and the main thread is idle (desktop), or until the user nears/opens the Mac (phones).
+  const shouldMountDesktop =
+    desktopMountReady || webglFailed || nearScreen || mode !== "orbit";
+  useEffect(() => {
+    if (shouldMountDesktop || !sceneReady || isSmallDevice()) return;
+    const timer = window.setTimeout(() => {
+      if (typeof window.requestIdleCallback === "function") {
+        window.requestIdleCallback(() => setDesktopMountReady(true), {
+          timeout: 1200,
+        });
+      } else {
+        setDesktopMountReady(true);
+      }
+    }, 1500);
+    return () => window.clearTimeout(timer);
+  }, [sceneReady, shouldMountDesktop]);
 
   const focused = mode === "focused";
   const uiHidden = mode !== "orbit" || nearScreen || atClock;
@@ -147,10 +166,12 @@ export function JourneyPortal({ notesData }: { notesData: NotesData }) {
         Math.sin(toWindow - facing),
         Math.cos(toWindow - facing),
       );
-      surfaceRef.current?.style.setProperty(
-        "--light",
-        `${Math.round((-turn * 180) / Math.PI / 2 - 20)}deg`,
-      );
+      const lightDeg =
+        Math.round(((-turn * 180) / Math.PI / 2 - 20) / 3) * 3;
+      if (lightDeg !== lastLightRef.current) {
+        lastLightRef.current = lightDeg;
+        surfaceRef.current?.style.setProperty("--light", `${lightDeg}deg`);
+      }
       // The window wall is at +z; the city gets louder as the camera nears it.
       soundRef.current?.setWindowProximity((runtime.cameraPosition[2] - 1) / 5);
       if (next !== "focused") setExitHint(false);
@@ -219,6 +240,10 @@ export function JourneyPortal({ notesData }: { notesData: NotesData }) {
   useEffect(() => {
     if (!focused) return;
     iframeRef.current?.focus();
+    iframeRef.current?.contentWindow?.postMessage(
+      { type: "journey:focused" },
+      window.location.origin,
+    );
     track("mac_opened");
   }, [focused]);
 
@@ -249,16 +274,23 @@ export function JourneyPortal({ notesData }: { notesData: NotesData }) {
         >
           <iframe
             ref={iframeRef}
-            // Same-origin frames share the main thread: let the scene load first.
-            src={sceneReady || webglFailed ? "/desktop" : undefined}
+            // Same-origin frames share the main thread: defer until the room has settled
+            // (or immediately when the user approaches/clicks the Mac).
+            src={shouldMountDesktop ? "/desktop" : undefined}
             title="Nikhil’s Mac"
             className={styles.iframe}
-            onLoad={(event) =>
+            onLoad={(event) => {
               event.currentTarget.contentWindow?.postMessage(
                 { type: "journey:hello" },
                 window.location.origin,
-              )
-            }
+              );
+              if (runtimeRef.current.motion.mode === "focused") {
+                event.currentTarget.contentWindow?.postMessage(
+                  { type: "journey:focused" },
+                  window.location.origin,
+                );
+              }
+            }}
           />
         </div>
         <div ref={canvasRef} className={styles.canvasLayer}>
@@ -308,9 +340,10 @@ export function JourneyPortal({ notesData }: { notesData: NotesData }) {
         )}
         {webglFailed && (
           <div className={styles.fallback}>
-            <DesktopShell
-              initialPathname="/notes/about-me"
-              notesData={notesData}
+            <iframe
+              src="/desktop"
+              title="Nikhil’s Mac"
+              style={{ width: "100%", height: "100%", border: 0 }}
             />
           </div>
         )}

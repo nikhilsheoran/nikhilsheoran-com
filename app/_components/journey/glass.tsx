@@ -11,6 +11,7 @@ import {
   type PointerEvent,
 } from "react";
 import { createPortal } from "react-dom";
+import { isSmallDevice } from "@/lib/journey/device";
 import styles from "./journey.module.css";
 
 /**
@@ -39,10 +40,13 @@ interface Lens {
   map: string;
   specular: string;
   bevel: string;
-  /** Alpha mask of the pane's interior, fading out across the bezel. */
-  core: string;
+  /** Alpha mask of the pane's interior, fading out across the bezel (only when coreBlur > 0). */
+  core: string | null;
   scale: number;
 }
+
+const lensCache = new Map<string, Lens>();
+const MAX_LENS_CACHE = 48;
 
 /** Signed distance to a rounded rectangle (negative inside). */
 function roundedRect(x: number, y: number, w: number, h: number, r: number) {
@@ -64,10 +68,21 @@ function buildLens(
   rimPower: number,
   rimGain: number,
   bevelGain: number,
+  needCore: boolean,
 ): Lens {
-  const r = Math.min(radius, width / 2, height / 2);
-  const edge = Math.min(bezel, r, width / 2, height / 2);
-  const count = width * height;
+  const key = `${width}x${height}:${Math.round(radius)}:${Math.round(bezel)}:${Math.round(depth)}:${needCore ? 1 : 0}`;
+  const cached = lensCache.get(key);
+  if (cached) return cached;
+
+  // Build smooth displacement/bevel/specular maps at 0.5x resolution (4x fewer
+  // pixels & 4x faster PNG encoding; SVG feImage scales smoothly to full size).
+  const res = 0.5;
+  const mw = Math.max(8, Math.round(width * res));
+  const mh = Math.max(8, Math.round(height * res));
+  const r = Math.min(radius, width / 2, height / 2) * res;
+  const edge = Math.min(bezel, radius, width / 2, height / 2) * res;
+  const scaledDepth = depth * res;
+  const count = mw * mh;
   const dx = new Float32Array(count);
   const dy = new Float32Array(count);
   const rim = new Float32Array(count);
@@ -78,19 +93,19 @@ function buildLens(
     ly = -0.78;
   let peak = 1e-6;
 
-  for (let j = 0; j < height; j++) {
-    for (let i = 0; i < width; i++) {
+  for (let j = 0; j < mh; j++) {
+    for (let i = 0; i < mw; i++) {
       const x = i + 0.5,
         y = j + 0.5;
-      const inside = -roundedRect(x, y, width, height, r);
+      const inside = -roundedRect(x, y, mw, mh, r);
       if (inside <= 0 || inside >= edge) continue;
       // Outward normal of the edge, from the distance field's gradient.
       const gx =
-        roundedRect(x + 0.5, y, width, height, r) -
-        roundedRect(x - 0.5, y, width, height, r);
+        roundedRect(x + 0.5, y, mw, mh, r) -
+        roundedRect(x - 0.5, y, mw, mh, r);
       const gy =
-        roundedRect(x, y + 0.5, width, height, r) -
-        roundedRect(x, y - 0.5, width, height, r);
+        roundedRect(x, y + 0.5, mw, mh, r) -
+        roundedRect(x, y - 0.5, mw, mh, r);
       const gl = Math.hypot(gx, gy) || 1;
       const nx = gx / gl,
         ny = gy / gl;
@@ -99,19 +114,19 @@ function buildLens(
       const t = Math.max(inside / edge, 0.02);
       const u = 1 - t;
       const f = Math.pow(1 - u ** 4, 0.25);
-      const slope = ((u ** 3 * Math.pow(1 - u ** 4, -0.75)) * depth) / edge;
+      const slope = ((u ** 3 * Math.pow(1 - u ** 4, -0.75)) * scaledDepth) / edge;
       const incident = Math.atan(slope);
       const refracted = Math.asin(Math.sin(incident) / IOR);
-      const shift = depth * f * Math.tan(incident - refracted);
+      const shift = scaledDepth * f * Math.tan(incident - refracted);
 
-      const k = j * width + i;
+      const k = j * mw + i;
       // The rim shows content from further inside the pane.
       dx[k] = -nx * shift;
       dy[k] = -ny * shift;
       peak = Math.max(peak, shift);
 
       const toward = nx * lx + ny * ly;
-      const band = Math.max(0, 1 - inside / 2);
+      const band = Math.max(0, 1 - inside / (2 * res));
       // Mostly invisible: the rim only catches light where it faces the
       // source (and its echo opposite), in short arcs.
       rim[k] = Math.pow(Math.abs(toward), rimPower) * band * rimGain;
@@ -121,10 +136,10 @@ function buildLens(
   }
 
   const canvas = document.createElement("canvas");
-  canvas.width = width;
-  canvas.height = height;
+  canvas.width = mw;
+  canvas.height = mh;
   const ctx = canvas.getContext("2d")!;
-  const image = ctx.createImageData(width, height);
+  const image = ctx.createImageData(mw, mh);
   for (let k = 0; k < count; k++) {
     image.data[k * 4] = 127.5 + (dx[k] / peak) * 127.5;
     image.data[k * 4 + 1] = 127.5 + (dy[k] / peak) * 127.5;
@@ -149,25 +164,37 @@ function buildLens(
   ctx.putImageData(image, 0, 0);
   const bevel = canvas.toDataURL();
 
-  for (let j = 0; j < height; j++) {
-    for (let i = 0; i < width; i++) {
-      const inside = -roundedRect(i + 0.5, j + 0.5, width, height, r);
-      const t = Math.min(1, Math.max(0, (inside - edge * 0.5) / (edge * 1.2)));
-      const k = j * width + i;
-      image.data[k * 4] = image.data[k * 4 + 1] = image.data[k * 4 + 2] = 255;
-      image.data[k * 4 + 3] = t * t * (3 - 2 * t) * 255;
+  let core: string | null = null;
+  if (needCore) {
+    for (let j = 0; j < mh; j++) {
+      for (let i = 0; i < mw; i++) {
+        const inside = -roundedRect(i + 0.5, j + 0.5, mw, mh, r);
+        const t = Math.min(1, Math.max(0, (inside - edge * 0.5) / (edge * 1.2)));
+        const k = j * mw + i;
+        image.data[k * 4] = image.data[k * 4 + 1] = image.data[k * 4 + 2] = 255;
+        image.data[k * 4 + 3] = t * t * (3 - 2 * t) * 255;
+      }
     }
+    ctx.putImageData(image, 0, 0);
+    core = canvas.toDataURL();
   }
-  ctx.putImageData(image, 0, 0);
-  return {
+
+  const result: Lens = {
     width,
     height,
     map,
     specular,
     bevel,
-    core: canvas.toDataURL(),
-    scale: peak * 2,
+    core,
+    // Convert shift peak back to full CSS pixel units.
+    scale: (peak / res) * 2,
   };
+  if (lensCache.size >= MAX_LENS_CACHE) {
+    const oldest = lensCache.keys().next().value;
+    if (oldest) lensCache.delete(oldest);
+  }
+  lensCache.set(key, result);
+  return result;
 }
 
 const supportsLens =
@@ -218,7 +245,10 @@ export function Glass<T extends ElementType = "div">({
   const [lens, setLens] = useState<Lens | null>(null);
   useEffect(() => {
     const node = ref.current;
-    if (!node || !supportsLens) return;
+    // Skip the heavy 20-primitive SVG backdrop-filter on phones/low-memory devices;
+    // they use the clean CSS .glass fallback already designed for Safari/Firefox.
+    if (!node || !supportsLens || isSmallDevice()) return;
+    let timer: number | undefined;
     const measure = () => {
       const width = Math.round(node.offsetWidth);
       const height = Math.round(node.offsetHeight);
@@ -239,14 +269,22 @@ export function Glass<T extends ElementType = "div">({
               rimPower,
               rimGain,
               bevelGain,
+              coreBlur > 0,
             ),
       );
     };
     measure();
-    const observer = new ResizeObserver(measure);
+    const observer = new ResizeObserver(() => {
+      if (timer !== undefined) window.clearTimeout(timer);
+      // Wait for height/width transitions to settle before rebuilding PNG maps.
+      timer = window.setTimeout(measure, 260);
+    });
     observer.observe(node);
-    return () => observer.disconnect();
-  }, [bezel, depth, rimPower, rimGain, bevelGain]);
+    return () => {
+      if (timer !== undefined) window.clearTimeout(timer);
+      observer.disconnect();
+    };
+  }, [bezel, depth, rimPower, rimGain, bevelGain, coreBlur]);
 
   return (
     <>
@@ -296,6 +334,7 @@ export function Glass<T extends ElementType = "div">({
                 y="0"
                 width={lens.width}
                 height={lens.height}
+                preserveAspectRatio="none"
                 result="map"
               />
               {/* Filter primitives must be direct children: no wrappers. */}
@@ -327,25 +366,50 @@ export function Glass<T extends ElementType = "div">({
                 y="0"
                 width={lens.width}
                 height={lens.height}
+                preserveAspectRatio="none"
                 result="bevel"
               />
               {/* Optional: frost only the interior, leaving the rim clear. */}
-              <feGaussianBlur
-                in="rich"
-                stdDeviation={Math.max(coreBlur, 0.01)}
-                result="deep"
+              {coreBlur > 0 && lens.core && (
+                <feGaussianBlur
+                  in="rich"
+                  stdDeviation={coreBlur}
+                  result="deep"
+                />
+              )}
+              {coreBlur > 0 && lens.core && (
+                <feImage
+                  href={lens.core}
+                  x="0"
+                  y="0"
+                  width={lens.width}
+                  height={lens.height}
+                  preserveAspectRatio="none"
+                  result="coreMask"
+                />
+              )}
+              {coreBlur > 0 && lens.core && (
+                <feComposite
+                  in="deep"
+                  in2="coreMask"
+                  operator="in"
+                  result="deepCore"
+                />
+              )}
+              {coreBlur > 0 && lens.core && (
+                <feComposite
+                  in="deepCore"
+                  in2="rich"
+                  operator="over"
+                  result="body"
+                />
+              )}
+              <feComposite
+                in="bevel"
+                in2={coreBlur > 0 && lens.core ? "body" : "rich"}
+                operator="over"
+                result="raised"
               />
-              <feImage
-                href={lens.core}
-                x="0"
-                y="0"
-                width={lens.width}
-                height={lens.height}
-                result="coreMask"
-              />
-              <feComposite in="deep" in2="coreMask" operator="in" result="deepCore" />
-              <feComposite in="deepCore" in2="rich" operator="over" result="body" />
-              <feComposite in="bevel" in2="body" operator="over" result="raised" />
               {/* The rim's shine comes from its surroundings: a wide, brightened
                   blur of what is behind the pane, shown only along the rim. */}
               <feGaussianBlur in="SourceGraphic" stdDeviation="9" result="ambient" />
@@ -361,6 +425,7 @@ export function Glass<T extends ElementType = "div">({
                 y="0"
                 width={lens.width}
                 height={lens.height}
+                preserveAspectRatio="none"
                 result="rim"
               />
               <feComposite in="glow" in2="rim" operator="in" result="shine" />

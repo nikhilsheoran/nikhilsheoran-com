@@ -88,11 +88,11 @@ export const DEFAULT_TUNING = {
     drift: 0.02,
   },
   motion: {
-    spring: 10,
+    spring: 14,
     /** The glide into the Mac once the scroll hands over: lower = slower, softer. */
-    settleSpring: 4,
+    settleSpring: 5.5,
     dragSpring: 26,
-    wheelSensitivity: 1 / 7800,
+    wheelSensitivity: 1 / 6200,
     maxWheelStep: 0.045,
   },
   /** Panel variants under comparison; pick them in the lab (`?lab`). */

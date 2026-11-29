@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
+import dynamic from "next/dynamic";
 import { JourneyPortal } from "@/app/_components/journey/portal";
-import { DesktopShell } from "@/app/_components/desktop-shell";
 import { RouteDocument } from "@/app/_components/route-document";
 import { getAllNotes } from "@/lib/content";
 import { desktopApps } from "@/lib/desktop-apps";
@@ -11,6 +11,10 @@ import { accountInfo } from "@/lib/settings-data";
 import { getSiteUrl, socialImage } from "@/lib/site";
 import { serialize } from "next-mdx-remote/serialize";
 import type { MDXRemoteSerializeResult } from "next-mdx-remote";
+
+const DesktopShell = dynamic(() =>
+  import("@/app/_components/desktop-shell").then((m) => m.DesktopShell),
+);
 
 interface DesktopPageProps {
   params: Promise<{ route?: string[] }>;
@@ -70,6 +74,15 @@ export default async function DesktopPage({ params }: DesktopPageProps) {
   const { route } = await params;
   const initialPathname = pathnameFromRoute(route);
 
+  if (initialPathname === "/") {
+    return (
+      <>
+        <RouteDocument pathname={initialPathname} />
+        <JourneyPortal />
+      </>
+    );
+  }
+
   const noteEntries = getAllNotes();
   const serializedMap: Record<string, MDXRemoteSerializeResult> = {};
 
@@ -84,11 +97,7 @@ export default async function DesktopPage({ params }: DesktopPageProps) {
   return (
     <>
       <RouteDocument pathname={initialPathname} />
-      {initialPathname === "/" ? (
-        <JourneyPortal notesData={notesData} />
-      ) : (
-        <DesktopShell initialPathname={initialPathname} notesData={notesData} />
-      )}
+      <DesktopShell initialPathname={initialPathname} notesData={notesData} />
     </>
   );
 }

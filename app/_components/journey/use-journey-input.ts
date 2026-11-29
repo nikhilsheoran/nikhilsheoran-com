@@ -50,10 +50,14 @@ export function useJourneyInput(
           : event.deltaMode === 2
             ? node.clientHeight
             : 1;
+      const rawDelta =
+        Math.abs(event.deltaX) > Math.abs(event.deltaY)
+          ? event.deltaX
+          : event.deltaY;
       const { wheelSensitivity, maxWheelStep } = tuning.motion;
       const delta = Math.max(
         -maxWheelStep,
-        Math.min(maxWheelStep, event.deltaY * unit * wheelSensitivity),
+        Math.min(maxWheelStep, rawDelta * unit * wheelSensitivity),
       );
       nudge(runtime.motion, delta, runtime.beats);
     };

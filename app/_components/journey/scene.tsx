@@ -2,7 +2,7 @@
 
 /* eslint-disable react-hooks/immutability -- The animation loop updates mutable Three.js scene objects. */
 import { Suspense, useEffect, useRef, useState, type RefObject } from "react";
-import { Environment, PerformanceMonitor } from "@react-three/drei";
+import { Environment, PerformanceMonitor, useGLTF } from "@react-three/drei";
 import { Canvas, events, useFrame, useThree } from "@react-three/fiber";
 import * as THREE from "three";
 import { works } from "@/lib/journey/works";
@@ -32,6 +32,17 @@ import { isSmallDevice } from "@/lib/journey/device";
 import { Diagnostics } from "./diagnostics";
 import type { SceneProps } from "./runtime";
 
+// Start downloading the room and laptop GLBs as soon as the scene chunk loads,
+// in parallel with Canvas/WebGL context initialization.
+if (typeof window !== "undefined") {
+  useGLTF.preload(
+    isSmallDevice()
+      ? "/journey/studio-baked-small.glb"
+      : "/journey/studio-baked.glb",
+  );
+  useGLTF.preload("/journey/macbook-air-calibrated.glb?v=pink-logo-2");
+}
+
 /** The one camera driver: the rail, or the direct arc after a laptop click. */
 function cameraPose(motion: Motion, aspect: number, fov: number) {
   if (motion.approachFrom !== null && motion.mode !== "orbit")
@@ -50,7 +61,12 @@ function CameraRig({
   onFrame,
 }: Pick<SceneProps, "runtimeRef" | "onFrame">) {
   const { camera, size } = useThree();
-  const report = useRef({ at: 0, mode: "" as Mode | "", away: false });
+  const report = useRef({
+    at: 0,
+    mode: "" as Mode | "",
+    away: false,
+    progress: -1,
+  });
   const target = useRef(new THREE.Vector3());
   const aside = useRef(new THREE.Vector3());
   useFrame(({ clock }, rawDelta) => {
@@ -98,13 +114,15 @@ function CameraRig({
 
     const last = report.current;
     const away = detour.amount > 0;
+    const progressMoved = Math.abs(motion.progress - last.progress) > 0.0002;
     if (
       motion.mode !== last.mode ||
       away !== last.away ||
-      clock.elapsedTime - last.at > 0.08
+      (progressMoved && clock.elapsedTime - last.at > 0.08)
     ) {
       last.away = away;
       last.mode = motion.mode;
+      last.progress = motion.progress;
       last.at = clock.elapsedTime;
       onFrame({ mode: motion.mode, progress: motion.progress, detour: away });
     }
@@ -218,6 +236,15 @@ export function JourneyScene(props: SceneProps) {
   // Phones stop at 1.5: the extra sharpness is not worth the memory there.
   const cap = isSmallDevice() ? 1.5 : 2;
   const [dpr, setDpr] = useState(cap);
+  const [hidden, setHidden] = useState(false);
+
+  useEffect(() => {
+    const sync = () => setHidden(document.visibilityState === "hidden");
+    sync();
+    document.addEventListener("visibilitychange", sync);
+    return () => document.removeEventListener("visibilitychange", sync);
+  }, []);
+
   return (
     <Canvas
       eventSource={props.surfaceRef as RefObject<HTMLDivElement>}
@@ -237,7 +264,7 @@ export function JourneyScene(props: SceneProps) {
           state.raycaster.setFromCamera(state.pointer, state.camera);
         },
       })}
-      frameloop="always"
+      frameloop={hidden ? "never" : "always"}
       camera={{ position: [-4.2, 3.3, -6.3], fov: 40, near: 0.04, far: 120 }}
       dpr={dpr}
       shadows={props.flags.live ? { type: THREE.PCFShadowMap } : false}
@@ -252,7 +279,7 @@ export function JourneyScene(props: SceneProps) {
       }}
     >
       <PerformanceMonitor
-        bounds={() => [50, 110]}
+        bounds={(refreshrate) => (refreshrate > 90 ? [50, 90] : [45, 58])}
         flipflops={3}
         onChange={({ factor }) =>
           setDpr(Math.min(window.devicePixelRatio, cap, 1 + factor))

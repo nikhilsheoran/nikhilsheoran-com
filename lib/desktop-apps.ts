@@ -2,7 +2,7 @@ export const desktopApps = [
   {
     id: "finder",
     name: "Finder",
-    icon: "/icons/finder.png",
+    icon: "/icons/finder.webp",
     route: "/finder",
     dock: true,
     defaultRunning: true,
@@ -12,7 +12,7 @@ export const desktopApps = [
   {
     id: "notes",
     name: "Notes",
-    icon: "/icons/notes.png",
+    icon: "/icons/notes.webp",
     route: "/notes",
     dock: true,
     defaultRunning: true,
@@ -22,7 +22,7 @@ export const desktopApps = [
   {
     id: "system-settings",
     name: "System Settings",
-    icon: "/icons/settings.png",
+    icon: "/icons/settings.webp",
     route: "/system-settings",
     dock: true,
     defaultRunning: false,
@@ -32,7 +32,7 @@ export const desktopApps = [
   {
     id: "music",
     name: "Music",
-    icon: "/icons/music.png",
+    icon: "/icons/music.webp",
     route: "/music",
     dock: true,
     defaultRunning: true,
@@ -42,7 +42,7 @@ export const desktopApps = [
   {
     id: "tv",
     name: "TV",
-    icon: "/icons/tv.png",
+    icon: "/icons/tv.webp",
     route: "/tv",
     dock: true,
     defaultRunning: false,

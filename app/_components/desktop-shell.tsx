@@ -190,13 +190,35 @@ export function DesktopShell({
   const isTVOpen = windowStack.includes("tv");
   const isDoomOpen = windowStack.includes("doom");
   // Once the desktop has settled, mount Doom hidden so it loads in the
-  // background and opens instantly. It never competes with the first paint.
+  // background and opens instantly. When embedded inside the 3D room, wait
+  // until the visitor actually opens the Mac so we don't fetch 5.3 MB + WASM
+  // while they are still orbiting the room.
   const [doomWarm, setDoomWarm] = useState(false);
   useEffect(() => {
     // Not on phones: the emulator and the game are memory a phone cannot spare.
     if (isMobile || isSmallDevice()) return;
-    const timer = window.setTimeout(() => setDoomWarm(true), 2500);
-    return () => window.clearTimeout(timer);
+    const isEmbedded = window.parent !== window;
+    if (!isEmbedded) {
+      const timer = window.setTimeout(() => setDoomWarm(true), 2500);
+      return () => window.clearTimeout(timer);
+    }
+    let timer: number | undefined;
+    const onMessage = (event: MessageEvent) => {
+      if (
+        event.origin === window.location.origin &&
+        event.source === window.parent &&
+        event.data?.type === "journey:focused"
+      ) {
+        if (timer === undefined) {
+          timer = window.setTimeout(() => setDoomWarm(true), 1500);
+        }
+      }
+    };
+    window.addEventListener("message", onMessage);
+    return () => {
+      window.removeEventListener("message", onMessage);
+      if (timer !== undefined) window.clearTimeout(timer);
+    };
   }, [isMobile]);
 
   // ── Running apps for dock indicator ──
@@ -320,7 +342,7 @@ export function DesktopShell({
       />
 
       <Dock
-        disableMagnification={isMobile}
+        disableMagnification={isMobile || isSmallDevice()}
         runningApps={runningApps}
         onAppOpen={handleAppOpen}
       />

@@ -18,7 +18,11 @@ const SECURITY_HEADERS = [
 const config: NextConfig = {
   reactStrictMode: true,
   transpilePackages: ["next-mdx-remote"],
+  experimental: {
+    optimizePackageImports: ["@phosphor-icons/react", "framer-motion"],
+  },
   images: {
+    formats: ["image/avif", "image/webp"],
     remotePatterns: [
       // iTunes / Apple Music artwork
       { protocol: "https", hostname: "is1-ssl.mzstatic.com" },
@@ -55,6 +59,37 @@ const config: NextConfig = {
           // The sandboxed frame has no origin of its own, so it reads the game
           // bundle as a cross-origin request.
           { key: "Access-Control-Allow-Origin", value: "*" },
+          {
+            key: "Cache-Control",
+            value: "public, max-age=31536000, immutable",
+          },
+        ],
+      },
+      {
+        source: "/journey/:path*",
+        headers: [
+          {
+            key: "Cache-Control",
+            value: "public, max-age=31536000, immutable",
+          },
+        ],
+      },
+      {
+        source: "/icons/:path*",
+        headers: [
+          {
+            key: "Cache-Control",
+            value: "public, max-age=31536000, immutable",
+          },
+        ],
+      },
+      {
+        source: "/wallpapers/:path*",
+        headers: [
+          {
+            key: "Cache-Control",
+            value: "public, max-age=31536000, immutable",
+          },
         ],
       },
     ];

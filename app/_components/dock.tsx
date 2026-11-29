@@ -24,6 +24,7 @@ function useDockHoverAnimation(
   imgRef: RefObject<HTMLImageElement | null>,
   dockSize: number,
   dockMagnification: number,
+  disabled: boolean,
 ) {
   const distanceLimit = dockSize * 6;
   const distanceInput = [
@@ -52,11 +53,15 @@ function useDockHoverAnimation(
     damping: 90,
   });
   const width = useTransform(widthPx, (value) => `${value}px`);
+  const lastMouseXRef = useRef<number | null>(null);
 
   useAnimationFrame(() => {
-    const element = imgRef.current;
+    if (disabled) return;
     const mouseXValue = mouseX.get();
+    if (mouseXValue === lastMouseXRef.current) return;
+    lastMouseXRef.current = mouseXValue;
 
+    const element = imgRef.current;
     if (!element || mouseXValue === null) {
       distance.set(beyondDistanceLimit);
       return;
@@ -89,6 +94,7 @@ function DockItem({
     imgRef,
     DOCK_BASE_SIZE,
     DOCK_MAGNIFICATION,
+    disableMagnification,
   );
 
   return (

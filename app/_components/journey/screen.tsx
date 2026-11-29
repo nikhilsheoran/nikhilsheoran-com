@@ -36,7 +36,14 @@ export function ScreenProjection({
   );
   const previous = useMemo(() => new THREE.Matrix4(), []);
   const current = useMemo(() => new THREE.Matrix4(), []);
-  const lastRef = useRef({ width: 0, height: 0, ready: false });
+  const lastRef = useRef({
+    width: 0,
+    height: 0,
+    ready: false,
+    px: Number.NaN,
+    py: Number.NaN,
+    obscured: false,
+  });
   const interaction = useMemo(() => {
     const origin = new THREE.Vector3(...SCREEN_POSITION);
     const normal = new THREE.Vector3(
@@ -66,46 +73,58 @@ export function ScreenProjection({
         .copy(camera.position)
         .sub(interaction.origin)
         .dot(interaction.normal) > 0.01;
-    // The canvas draws in front but receives input from the surrounding surface.
-    // Let the real iframe receive clicks through the screen opening at every distance.
-    interaction.raycaster.setFromCamera(pointer, camera);
-    const hit = interaction.raycaster.ray.intersectPlane(
-      interaction.plane,
-      interaction.hit,
-    );
-    let obscured = false;
-    const onScreen =
-      hit &&
-      Math.abs(hit.x - interaction.origin.x) <= SCREEN_WIDTH / 2 &&
-      Math.abs(
-        (hit.y - interaction.origin.y) * Math.cos(SCREEN_TILT) +
-          (hit.z - interaction.origin.z) * Math.sin(SCREEN_TILT),
-      ) <=
-        SCREEN_HEIGHT / 2;
-    if (
-      front &&
-      onScreen &&
-      Math.abs(pointer.x) <= 1 &&
-      Math.abs(pointer.y) <= 1
-    ) {
-      interaction.panels.splice(0);
-      scene.traverse((object) => {
-        if (object.name === "journey-panel" && object.visible)
-          interaction.panels.push(object);
-      });
-      const screenDistance = camera.position.distanceTo(interaction.hit);
-      obscured = interaction.raycaster
-        .intersectObjects(interaction.panels, true)
-        .some((item) => item.distance < screenDistance);
-    }
-    element.style.pointerEvents =
-      front && state.frameReady && !obscured ? "auto" : "none";
     current.multiplyMatrices(
       camera.projectionMatrix,
       camera.matrixWorldInverse,
     );
+    const cameraMoved = !current.equals(previous);
+    const pointerMoved = last.px !== pointer.x || last.py !== pointer.y;
+
+    let obscured = last.obscured;
+    if (state.motion.mode === "focused") {
+      // Panels are hidden when focused on the Mac; skip scene traversal & raycast.
+      obscured = false;
+    } else if (cameraMoved || pointerMoved) {
+      last.px = pointer.x;
+      last.py = pointer.y;
+      obscured = false;
+      // The canvas draws in front but receives input from the surrounding surface.
+      // Let the real iframe receive clicks through the screen opening at every distance.
+      interaction.raycaster.setFromCamera(pointer, camera);
+      const hit = interaction.raycaster.ray.intersectPlane(
+        interaction.plane,
+        interaction.hit,
+      );
+      const onScreen =
+        hit &&
+        Math.abs(hit.x - interaction.origin.x) <= SCREEN_WIDTH / 2 &&
+        Math.abs(
+          (hit.y - interaction.origin.y) * Math.cos(SCREEN_TILT) +
+            (hit.z - interaction.origin.z) * Math.sin(SCREEN_TILT),
+        ) <=
+          SCREEN_HEIGHT / 2;
+      if (
+        front &&
+        onScreen &&
+        Math.abs(pointer.x) <= 1 &&
+        Math.abs(pointer.y) <= 1
+      ) {
+        interaction.panels.splice(0);
+        scene.traverse((object) => {
+          if (object.name === "journey-panel" && object.visible)
+            interaction.panels.push(object);
+        });
+        const screenDistance = camera.position.distanceTo(interaction.hit);
+        obscured = interaction.raycaster
+          .intersectObjects(interaction.panels, true)
+          .some((item) => item.distance < screenDistance);
+      }
+      last.obscured = obscured;
+    }
+    element.style.pointerEvents =
+      front && state.frameReady && !obscured ? "auto" : "none";
     if (
-      current.equals(previous) &&
+      !cameraMoved &&
       last.width === size.width &&
       last.height === size.height &&
       last.ready === state.frameReady &&
