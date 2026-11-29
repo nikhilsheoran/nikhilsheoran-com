@@ -241,6 +241,7 @@ export function Glass<T extends ElementType = "div">({
   ...rest
 }: GlassProps<T>) {
   const ref = useRef<HTMLElement>(null);
+  const filterRef = useRef<SVGFilterElement>(null);
   const id = `glass-${useId().replace(/[^a-zA-Z0-9]/g, "")}`;
   const [lens, setLens] = useState<Lens | null>(null);
   useEffect(() => {
@@ -249,10 +250,23 @@ export function Glass<T extends ElementType = "div">({
     // they use the clean CSS .glass fallback already designed for Safari/Firefox.
     if (!node || !supportsLens || isSmallDevice()) return;
     let timer: number | undefined;
+    const syncFilterBounds = (width: number, height: number) => {
+      const filter = filterRef.current;
+      if (!filter) return;
+      const w = String(width);
+      const h = String(height);
+      filter.setAttribute("width", w);
+      filter.setAttribute("height", h);
+      for (const img of filter.querySelectorAll("feImage")) {
+        img.setAttribute("width", w);
+        img.setAttribute("height", h);
+      }
+    };
     const measure = () => {
       const width = Math.round(node.offsetWidth);
       const height = Math.round(node.offsetHeight);
       if (width < 8 || height < 8) return;
+      syncFilterBounds(width, height);
       const radius = parseFloat(getComputedStyle(node).borderTopLeftRadius) || 0;
       setLens((current) =>
         current?.width === width && current.height === height
@@ -275,8 +289,13 @@ export function Glass<T extends ElementType = "div">({
     };
     measure();
     const observer = new ResizeObserver(() => {
+      // Immediately keep the SVG filter & feImage bounds locked to the live box
+      // on every animation frame (zero React re-render, zero PNG rebuild).
+      const width = Math.round(node.offsetWidth);
+      const height = Math.round(node.offsetHeight);
+      if (width >= 8 && height >= 8) syncFilterBounds(width, height);
       if (timer !== undefined) window.clearTimeout(timer);
-      // Wait for height/width transitions to settle before rebuilding PNG maps.
+      // Rebuild crisp PNG maps once the height/width transition settles.
       timer = window.setTimeout(measure, 260);
     });
     observer.observe(node);
@@ -318,6 +337,7 @@ export function Glass<T extends ElementType = "div">({
         createPortal(
           <svg width="0" height="0" style={{ position: "absolute" }} aria-hidden>
             <filter
+              ref={filterRef}
               id={id}
               x="0"
               y="0"
