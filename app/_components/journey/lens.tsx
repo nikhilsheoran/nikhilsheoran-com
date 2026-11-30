@@ -35,6 +35,19 @@ const fragment = `
       }
       color=sum/total;
     }
+    // Subtle contrast-adaptive sharpening (CAS) for crisp baked textures & edges,
+    // masked by alpha so the DOM-screen cutout boundary never gets sharpened.
+    if(original.a>.98){
+      vec2 px=1./uResolution;
+      vec3 n=texture2D(tColor,vUv+vec2(0.,px.y)).rgb;
+      vec3 s=texture2D(tColor,vUv-vec2(0.,px.y)).rgb;
+      vec3 e=texture2D(tColor,vUv+vec2(px.x,0.)).rgb;
+      vec3 w=texture2D(tColor,vUv-vec2(px.x,0.)).rgb;
+      vec3 mn=min(color,min(min(n,s),min(e,w)));
+      vec3 mx=max(color,max(max(n,s),max(e,w)));
+      vec3 blur4=(n+s+e+w)*.25;
+      color=clamp(color+(color-blur4)*.28,mn,mx);
+    }
     // Only HDR emission blooms; the DOM-screen opening keeps its exact alpha.
     vec3 bloom=vec3(0.);
     for(int j=0;j<12;j++){
@@ -44,6 +57,10 @@ const fragment = `
       bloom+=max(glow.rgb-vec3(1.7),vec3(0.))*glow.a;
     }
     color+=bloom*.022*original.a;
+    // Gentle micro-contrast & vibrance so warm wood, greenery and shadows feel rich.
+    color=max(vec3(0.),color*1.03-vec3(.006));
+    float luma=dot(color,vec3(.2126,.7152,.0722));
+    color=mix(vec3(luma),color,1.06);
 
     gl_FragColor=vec4(color,original.a);
     #include <tonemapping_fragment>
@@ -66,7 +83,7 @@ function DesktopLens({ runtimeRef }: Pick<SceneProps, "runtimeRef">) {
     const target = new THREE.WebGLRenderTarget(1, 1, {
       type: THREE.HalfFloatType,
       depthBuffer: true,
-      samples: isSmallDevice() ? 0 : 2,
+      samples: Math.min(4, gl.capabilities.maxSamples || 4),
     });
     target.depthTexture = new THREE.DepthTexture(1, 1, THREE.UnsignedIntType);
     const material = new THREE.ShaderMaterial({
@@ -97,7 +114,7 @@ function DesktopLens({ runtimeRef }: Pick<SceneProps, "runtimeRef">) {
       initialized: false,
       geometry,
     };
-  }, []);
+  }, [gl]);
   useEffect(() => {
     const dpr = Math.min(
       pixelRatio,

@@ -29,8 +29,8 @@ const SOCIALS = [
 
 /** Set inline: the CSS pipeline drops the unprefixed property next to its -webkit- twin. */
 const HAZE: CSSProperties = {
-  backdropFilter: "blur(10px)",
-  WebkitBackdropFilter: "blur(10px)",
+  backdropFilter: "blur(4px)",
+  WebkitBackdropFilter: "blur(4px)",
 };
 
 const ACTION_LABEL = {

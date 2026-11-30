@@ -197,29 +197,29 @@
 .hazeTopLeft {
   top: 0;
   left: 0;
-  width: min(640px, 64vw);
-  height: min(340px, 42vh);
+  width: min(400px, 46vw);
+  height: min(210px, 28vh);
   mask-image: radial-gradient(ellipse 100% 100% at 0% 0%, var(--haze-fade));
 }
 .hazeBottomLeft {
   bottom: 0;
   left: 0;
-  width: min(880px, 90vw);
-  height: min(500px, 60vh);
+  width: min(560px, 68vw);
+  height: min(310px, 40vh);
   mask-image: radial-gradient(ellipse 100% 100% at 0% 100%, var(--haze-fade));
 }
 .hazeTopRight {
   top: 0;
   right: 0;
-  width: min(640px, 64vw);
-  height: min(340px, 42vh);
+  width: min(400px, 46vw);
+  height: min(210px, 28vh);
   mask-image: radial-gradient(ellipse 100% 100% at 100% 0%, var(--haze-fade));
 }
 .hazeBottomRight {
   bottom: 0;
   right: 0;
-  width: min(640px, 64vw);
-  height: min(340px, 42vh);
+  width: min(400px, 46vw);
+  height: min(210px, 28vh);
   mask-image: radial-gradient(ellipse 100% 100% at 100% 100%, var(--haze-fade));
 }
 

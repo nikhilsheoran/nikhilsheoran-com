@@ -54,7 +54,8 @@ export function getDesktopWindowFrameStyle(options: {
     maxWidth: `calc(100vw - ${widthGutter}px)`,
     maxHeight: `calc(100vh - ${heightGutter}px)`,
     zIndex: options.zIndex,
-    transform: `translate3d(${options.position.x}px, ${options.position.y}px, 0)`,
+    isolation: "isolate",
+    transform: `translate(${options.position.x}px, ${options.position.y}px)`,
     willChange: options.isDragging ? "transform" : "auto",
   };
 }

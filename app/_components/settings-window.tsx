@@ -97,7 +97,11 @@ export function SettingsWindow({
   const [autoUpdate, setAutoUpdate] = useState(true);
 
   useEffect(() => {
-    document.documentElement.style.filter = `brightness(${brightness}%)`;
+    // Only set a root filter when brightness actually diverges from 100%;
+    // keeping filter: brightness(100%) on <html> forces a tiled filter surface
+    // that breaks overlapping window stacking inside the 3D iframe on Chromium.
+    document.documentElement.style.filter =
+      brightness === 100 ? "" : `brightness(${brightness}%)`;
     return () => {
       document.documentElement.style.filter = "";
     };

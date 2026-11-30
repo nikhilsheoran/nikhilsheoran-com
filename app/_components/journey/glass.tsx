@@ -26,8 +26,8 @@ import styles from "./journey.module.css";
  */
 
 const IOR = 1.5;
-/** How differently red and blue bend at the rim. */
-const FRINGE = 0.07;
+/** How differently red and blue bend at the rim — subtle optical dispersion without blocky RGB splits. */
+const FRINGE = 0.012;
 const CHANNELS = [
   ["r", 1, "1 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 1 0"],
   ["g", 0, "0 0 0 0 0  0 1 0 0 0  0 0 0 0 0  0 0 0 1 0"],
@@ -74,9 +74,9 @@ function buildLens(
   const cached = lensCache.get(key);
   if (cached) return cached;
 
-  // Build smooth displacement/bevel/specular maps at 0.5x resolution (4x fewer
-  // pixels & 4x faster PNG encoding; SVG feImage scales smoothly to full size).
-  const res = 0.5;
+  // Render at Retina DPR (capped at 2x) so rounded corners & displacement ramps
+  // don't stair-step on high-DPI displays; cached in lensCache for 0ms revisits.
+  const res = Math.min(window.devicePixelRatio || 1, 2);
   const mw = Math.max(8, Math.round(width * res));
   const mh = Math.max(8, Math.round(height * res));
   const r = Math.min(radius, width / 2, height / 2) * res;
@@ -110,14 +110,19 @@ function buildLens(
       const nx = gx / gl,
         ny = gy / gl;
 
-      // Convex squircle bezel: height f(t) rises from the rim to the flat top.
-      const t = Math.max(inside / edge, 0.02);
+      // Convex squircle bezel: clamp t at 0.12 so the outer 1px doesn't create
+      // an asymptotic slope spike that wastes 8-bit displacement precision and
+      // magnifies background pixels into blocky chromatic stripes.
+      const t = Math.max(inside / edge, 0.12);
       const u = 1 - t;
       const f = Math.pow(1 - u ** 4, 0.25);
       const slope = ((u ** 3 * Math.pow(1 - u ** 4, -0.75)) * scaledDepth) / edge;
       const incident = Math.atan(slope);
       const refracted = Math.asin(Math.sin(incident) / IOR);
-      const shift = scaledDepth * f * Math.tan(incident - refracted);
+      // Soft-cap shift so extreme edge magnification never pixelates the backdrop.
+      const maxShift = edge * 0.45;
+      const rawShift = scaledDepth * f * Math.tan(incident - refracted);
+      const shift = maxShift * Math.tanh(rawShift / Math.max(maxShift, 1e-4));
 
       const k = j * mw + i;
       // The rim shows content from further inside the pane.
@@ -225,10 +230,10 @@ type GlassProps<T extends ElementType> = {
 
 export function Glass<T extends ElementType = "div">({
   as,
-  // Defaults are the chosen recipe: a clear pane with a deep refracting rim.
-  bezel = 26,
-  depth = 57,
-  blur = 0.35,
+  // Defaults are the chosen recipe: a clear pane with a crisp, jewel-like rim.
+  bezel = 18,
+  depth = 26,
+  blur = 0.55,
   saturate = 1.28,
   fringe = FRINGE,
   rimPower = 5,
@@ -246,9 +251,11 @@ export function Glass<T extends ElementType = "div">({
   const [lens, setLens] = useState<Lens | null>(null);
   useEffect(() => {
     const node = ref.current;
-    // Skip the heavy 20-primitive SVG backdrop-filter on phones/low-memory devices;
-    // they use the clean CSS .glass fallback already designed for Safari/Firefox.
-    if (!node || !supportsLens || isSmallDevice()) return;
+    // Skip the heavy 20-primitive SVG backdrop-filter on phones/low-memory devices
+    // AND inside embedded iframes (where nested SVG backdrop-filters inside a
+    // matrix3d-transformed iframe trigger Chromium GPU tile-sorting artifacts).
+    if (!node || !supportsLens || isSmallDevice() || window.parent !== window)
+      return;
     let timer: number | undefined;
     const syncFilterBounds = (width: number, height: number) => {
       const filter = filterRef.current;

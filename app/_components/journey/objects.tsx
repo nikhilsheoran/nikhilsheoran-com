@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Html, useGLTF } from "@react-three/drei";
 import { isSmallDevice } from "@/lib/journey/device";
-import { useFrame, type ThreeEvent } from "@react-three/fiber";
+import { useFrame, useThree, type ThreeEvent } from "@react-three/fiber";
 import * as THREE from "three";
 import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
 import {
@@ -48,6 +48,7 @@ export function Desk() {
  * drawn unlit with its colour scaled back up by exposureScale.
  */
 export function BakedStudio() {
+  const gl = useThree((state) => state.gl);
   // Phones get the same room with every texture at half size (see lib/journey/device.ts).
   const { scene } = useGLTF(
     isSmallDevice() ? "/journey/studio-baked-small.glb" : "/journey/studio-baked.glb",
@@ -55,11 +56,20 @@ export function BakedStudio() {
   const { model, materials } = useMemo(() => {
     const root = scene.clone(true);
     const created: THREE.MeshBasicMaterial[] = [];
+    const maxAniso = Math.min(
+      isSmallDevice() ? 4 : 16,
+      gl.capabilities.getMaxAnisotropy(),
+    );
     root.traverse((object) => {
       if (!(object instanceof THREE.Mesh)) return;
       const source = object.material as THREE.MeshStandardMaterial;
+      const map = source.map ?? source.emissiveMap;
+      if (map) {
+        map.anisotropy = maxAniso;
+        map.needsUpdate = true;
+      }
       const mat = new THREE.MeshBasicMaterial({
-        map: source.map ?? source.emissiveMap,
+        map,
         color: new THREE.Color().setScalar(baked.exposureScale),
         alphaTest: source.alphaTest,
         side: source.side,
@@ -69,7 +79,7 @@ export function BakedStudio() {
       object.castShadow = object.receiveShadow = false;
     });
     return { model: root, materials: created };
-  }, [scene]);
+  }, [scene, gl]);
   useEffect(
     () => () => {
       materials.forEach((mat) => mat.dispose());
